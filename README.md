@@ -11,11 +11,23 @@ computer just uses a web page over Wi-Fi. Nothing is processed in the browser.
 1. Double-click **`setup.command`**.
    - A black Terminal window opens and installs what's needed. This can take a
      few minutes the first time. Wait for **"Setup complete!"**, then close it.
-   - If macOS says *"cannot be opened because it is from an unidentified
-     developer"*: right-click the file → **Open** → **Open**. (You only need to
-     do this the first time.)
 
 That's it. You won't need to do setup again.
+
+> **macOS blocks the file?** If you see *"cannot be opened because it is from an
+> unidentified developer"* or *"Apple could not verify it is free of malware"*,
+> macOS is quarantining the downloaded files. The right-click → **Open** trick
+> often fails on `.command` files. Fastest fix — open **Terminal** and run (drag
+> the folder onto the Terminal window to fill in its path):
+>
+> ```bash
+> xattr -dr com.apple.quarantine /path/to/ARWtoPNG && chmod +x /path/to/ARWtoPNG/*.command
+> ```
+>
+> Then double-click `setup.command` again — it opens cleanly.
+>
+> No Terminal handy? Try to open the file, then go to **System Settings →
+> Privacy & Security**, scroll to the bottom, and click **"Open Anyway"**.
 
 ---
 
