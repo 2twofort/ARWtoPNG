@@ -1,0 +1,6 @@
+rawpy
+pillow
+numpy
+fastapi
+uvicorn[standard]
+python-multipart

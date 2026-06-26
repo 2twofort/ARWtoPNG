@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ARW → PNG Converter</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --accent:#38bdf8; --ok:#22c55e;
+          --warn:#f59e0b; --text:#e2e8f0; --muted:#94a3b8; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,Segoe UI,Roboto,sans-serif;
+         background:var(--bg); color:var(--text); display:flex;
+         justify-content:center; padding:32px 16px; }
+  .card { width:100%; max-width:640px; background:var(--card);
+          border-radius:16px; padding:28px; box-shadow:0 10px 40px rgba(0,0,0,.4); }
+  h1 { margin:0 0 4px; font-size:22px; }
+  p.sub { margin:0 0 24px; color:var(--muted); font-size:14px; }
+  .step { margin:18px 0; }
+  label.filebtn, button {
+      font-size:16px; border:none; border-radius:10px; padding:14px 20px;
+      cursor:pointer; font-weight:600; }
+  label.filebtn { display:block; text-align:center; background:#334155;
+                  color:var(--text); }
+  button { width:100%; color:#04223a; }
+  button.primary { background:var(--accent); }
+  button.ghost { background:transparent; color:var(--muted);
+                 border:1px solid #334155; font-weight:500; font-size:14px;
+                 padding:10px; }
+  button.green { background:var(--ok); color:#052e16; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .bar { height:14px; background:#0b1220; border-radius:8px; overflow:hidden;
+         margin:10px 0; }
+  .fill { height:100%; width:0%; background:var(--accent); transition:width .2s; }
+  .fill.green { background:var(--ok); }
+  .status { font-size:15px; min-height:22px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .errors { background:#3b1d1d; border:1px solid #7f1d1d; border-radius:10px;
+            padding:12px; margin-top:14px; font-size:13px; max-height:160px;
+            overflow:auto; white-space:pre-wrap; }
+  .hidden { display:none; }
+  #fileinfo { margin-top:10px; }
+  hr { border:none; border-top:1px solid #334155; margin:24px 0; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>ARW → PNG Converter</h1>
+  <p class="sub">Turns Sony RAW photos into ProPresenter-ready PNGs (4K, sRGB).</p>
+
+  <div class="step">
+    <label class="filebtn" for="files">1 · Choose ARW files</label>
+    <input id="files" type="file" multiple accept=".arw,.ARW,.arq,.sr2,.srf" class="hidden" />
+    <div id="fileinfo" class="muted">No files selected yet.</div>
+  </div>
+
+  <div class="step">
+    <button id="go" class="primary" disabled>2 · Upload &amp; Convert</button>
+  </div>
+
+  <div class="step">
+    <div class="bar"><div id="fill" class="fill"></div></div>
+    <div id="status" class="status muted">Waiting…</div>
+  </div>
+
+  <div class="step">
+    <button id="download" class="green hidden">3 · Download ZIP of PNGs</button>
+  </div>
+
+  <div id="errbox" class="errors hidden"></div>
+
+  <hr />
+  <button id="clear" class="ghost">Clear working folder (start a new day)</button>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let selected = [];
+
+$("files").addEventListener("change", (e) => {
+  selected = Array.from(e.target.files);
+  $("fileinfo").textContent = selected.length
+    ? `${selected.length} file(s) selected.`
+    : "No files selected yet.";
+  $("go").disabled = selected.length === 0;
+});
+
+function setBar(pct, green=false) {
+  $("fill").style.width = Math.max(0, Math.min(100, pct)) + "%";
+  $("fill").classList.toggle("green", green);
+}
+function setStatus(t) { $("status").textContent = t; }
+
+// Upload one file with progress via XHR.
+function uploadOne(file) {
+  return new Promise((resolve, reject) => {
+    const fd = new FormData();
+    fd.append("file", file, file.name);
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/upload");
+    xhr.onload = () => (xhr.status === 200 ? resolve() : reject(new Error(xhr.statusText)));
+    xhr.onerror = () => reject(new Error("network error"));
+    xhr.send(fd);
+  });
+}
+
+$("go").addEventListener("click", async () => {
+  $("go").disabled = true;
+  $("files").disabled = true;
+  $("download").classList.add("hidden");
+  $("errbox").classList.add("hidden");
+
+  // ---- Upload phase ----
+  for (let i = 0; i < selected.length; i++) {
+    setStatus(`Uploading ${i + 1} / ${selected.length}: ${selected[i].name}`);
+    setBar(((i) / selected.length) * 100);
+    try {
+      await uploadOne(selected[i]);
+    } catch (err) {
+      setStatus("Upload failed: " + err.message + " — check Wi-Fi and try again.");
+      $("go").disabled = false;
+      $("files").disabled = false;
+      return;
+    }
+  }
+  setBar(100);
+  setStatus("Upload complete. Starting conversion…");
+
+  // ---- Convert phase ----
+  const r = await fetch("/convert", { method: "POST" });
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    setStatus("Could not start: " + (j.error || r.statusText));
+    $("go").disabled = false; $("files").disabled = false;
+    return;
+  }
+  poll();
+});
+
+async function poll() {
+  let j;
+  try { j = await (await fetch("/progress")).json(); }
+  catch { setTimeout(poll, 1500); return; }
+
+  const total = j.total || 0;
+  const handled = (j.done || 0) + (j.skipped || 0);
+  const pct = total ? (handled / total) * 100 : 0;
+
+  if (j.phase === "converting") {
+    setBar(pct, true);
+    setStatus(`Converting ${handled} / ${total}  ·  ${j.skipped} skipped` +
+              (j.current ? `  ·  ${j.current}` : ""));
+    setTimeout(poll, 1000);
+  } else if (j.phase === "done") {
+    setBar(100, true);
+    setStatus(`Done! Converted ${j.done}, skipped ${j.skipped} of ${total}.`);
+    if (j.zip_ready) $("download").classList.remove("hidden");
+    if (j.errors && j.errors.length) showErrors(j.errors);
+    $("go").disabled = false; $("files").disabled = false;
+  } else {
+    setStatus("Idle.");
+  }
+}
+
+function showErrors(list) {
+  $("errbox").classList.remove("hidden");
+  $("errbox").textContent = "Skipped files:\n" + list.join("\n");
+}
+
+$("download").addEventListener("click", () => { window.location = "/download"; });
+
+$("clear").addEventListener("click", async () => {
+  if (!confirm("Delete uploaded ARWs and converted PNGs from the Mac's working folder?\n(Your original files on this PC are NOT touched.)")) return;
+  const r = await fetch("/clear", { method: "POST" });
+  if (r.ok) {
+    setBar(0); setStatus("Working folder cleared. Ready for a new batch.");
+    $("download").classList.add("hidden");
+    $("errbox").classList.add("hidden");
+    $("files").value = ""; selected = [];
+    $("fileinfo").textContent = "No files selected yet.";
+    $("go").disabled = true;
+  } else {
+    const j = await r.json().catch(() => ({}));
+    alert("Could not clear: " + (j.error || r.statusText));
+  }
+});
+</script>
+</body>
+</html>

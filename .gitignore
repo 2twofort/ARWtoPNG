@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# macOS
+.DS_Store
+
+# Runtime working data (uploads, converted output, zips, logs)
+work/
+
+# Editor
+.vscode/
+.idea/
